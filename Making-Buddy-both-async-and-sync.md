@@ -118,8 +118,10 @@ This was a tough revelation, because Buddy can mix sync and async anywhere:
 public function new() {
     describe("Mixing sync and async", {
         it("is convenient", function(done) { // Now async, with a callback
-            "Async".should.contain("sync");
-            done();
+            makeHttpRequest('http://slowsite.com', function(response) {
+                response.status.should.be(200);
+                done();
+            });
         });
 
         it("should not crash with stack overflow", { // Back to sync
