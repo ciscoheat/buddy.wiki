@@ -1,6 +1,6 @@
 When you write a library for all Haxe targets, including Node.js, which is a special variant of the `js` target, things can get a bit tricky.
 
-Node is designed for asynchronous behavior, and it has a nice and simple "error-first callback* pattern for that. An in-depth explanation is [available here](http://fredkschott.com/post/2014/03/understanding-error-first-callbacks-in-node-js/), but essentially the last argument to an async method should follow these two rules:
+Node is designed for asynchronous behavior, and it has a nice and simple "error-first callback" pattern for that. An in-depth explanation is [available here](http://fredkschott.com/post/2014/03/understanding-error-first-callbacks-in-node-js/), but essentially the last argument to an async method should follow these two rules:
 
 1. **The first argument of the callback is reserved for an error object.** If an error occurred, it will be returned by the first `err` argument.
 1. **The second argument of the callback is reserved for any successful response data.** If no error occurred, `err` will be set to null and any successful data will be returned in the second argument.
@@ -8,12 +8,8 @@ Node is designed for asynchronous behavior, and it has a nice and simple "error-
 Using such a method in Haxe will look like:
 
 ```haxe
-function done(err) {
-    // Handle error
-}
-
 customers.getById(123, function(err, customer) {
-    if(err != null) return done(err);
+    if(err != null) { trace(err); return; }
     trace(customer.email);
 });
 ```
@@ -22,7 +18,7 @@ This could lead to callback hell:
 
 ```haxe
 function done(err) {
-    // Handle error
+    // Handle errors and move on
 }
 
 customers.getById(123, function(err, customer) {
@@ -36,7 +32,7 @@ customers.getById(123, function(err, customer) {
 });
 ```
 
-Fortunately Haxe can, with it's macro magic, transform these into:
+Fortunately Haxe, with it's macro magic, can transform these into:
 
 ```haxe
 var err, customer = @async customers.getById(123);
@@ -50,7 +46,7 @@ for(order in orders) {
 }
 ```
 
-This is thanks to the [asynctools](https://github.com/ciscoheat/asynctools) library (originating from haxe-js-kit, thank you!), and if you have a callback for error handling, you can make it even simpler:
+This is thanks to the [asynctools](https://github.com/ciscoheat/asynctools) library (originating from [haxe-js-kit](https://github.com/clemos/haxe-js-kit), thank you!), and with a callback for error handling, you can make it even simpler:
 
 ```haxe
 function done(err) {
@@ -74,7 +70,7 @@ The next problem is the for loop just introduced:
 
 ```haxe
 for(order in orders) {
-    // What happens now?
+    // What happens here?
     var err = @async(err => done) sendReminderEmail(order);
 }
 ```
@@ -95,7 +91,7 @@ var err = @async(err => done) orders.aEachSeries(function(order, done2) {
 
 ## Let's sync
 
-At this point I thought that everything was great, just plan for asynchronous from the start, implement as above and you're set! Unfortunately I got a feeling that something was wrong when I saw a stack trace from a larger test suite. It was hundreds, even thousands of levels deep! And for larger test suites, it crashed on many targets. C#, Java, PHP, it didn't matter.
+At this point I thought that everything was fine, just plan for asynchronous from the start, implement as above and you're set! Unfortunately I got a feeling that something was wrong when I saw a stack trace from a larger test suite. It was hundreds, even thousands of levels deep! And for larger test suites, it crashed on many targets. C#, Java, PHP, it didn't matter.
 
 I eventually realized that most tests in the test suites were synchronous. And this is how the asynctools library works, simplified:
 
@@ -114,7 +110,7 @@ function aEach(items, itemFunction, done) {
 }
 ```
 
-When things are async, as in javascript for Node and the browser, everything's fine, the methods will return immediately. But on many other targets, or for any synchronous `itemFunction`, what happens? `next()` will be called recursively. The loop behavior for async has turned into a stack-eating monster when things are running synchronously!
+When things are async, as in javascript for Node and the browser, everything's fine, the methods will return immediately. But on many other targets, or for any synchronous `itemFunction` for that matter, what happens? `next()` will be called recursively. The loop behavior for async has turned into a stack-eating monster when things are running synchronously!
 
 This was a tough revelation, because Buddy can mix sync and async anywhere:
 
@@ -138,6 +134,12 @@ public function new() {
     });
 }
 ```
+
+Combine that with all the before/after functions that should be run on each test execution, async or sync:
+
+`beforeAll`, `beforeEach`, `afterEach`, `afterAll`
+
+...try to do that without popping the stack, and we're heading into trouble.
 
 What to do? I really wanted to keep the convenience of defining the tests any way you like. Separating the code is not easy, all it takes is one async test in the middle of 50 sync tests, and you need to treat the subsequent tests asynchronously.
 
@@ -177,7 +179,7 @@ var result = runTests(tests, runTestsCompleted);
 if(result != null) runTestsCompleted(result.err);
 ```
 
-Could this be made to work? It's up to the `runTests` implementation now.
+Could this be made to work? It's up to the `runTests` implementation.
 
 ```haxe
 var results = [];
@@ -190,9 +192,9 @@ function runTests(tests : Iterable<Test>, done : Error -> Void) : Null<{err: Err
             // Processing the test here...
             test.run(function(err, result) {
                 if(err != null) results.push(result);
-                done(err);
+                done(err); // aEachSeries
             });
-        }, done); // Outer done
+        }, done); // runTests
     } else {
         var returnValue = {err: null};
 
@@ -211,4 +213,8 @@ function runTests(tests : Iterable<Test>, done : Error -> Void) : Null<{err: Err
 
 There is a code split, and differences in implementation, but there's not much to do about it. Async and sync simply don't mix! But it works!
 
-There can surely be optimizations, for example if the first N tests are synchronous, you can run them first. You could split the tests into two queues, run all the sync tests first, then asyncs (if they exist). But this shows it's at least possible to handle a mixed sequence of async and sync tests, without being eaten by monsters.
+There can surely be optimizations, for example if the first N tests are synchronous, you can run them first. You could split the tests into two queues, run all the sync tests first, then asyncs (if they exist). But this shows it's at least possible to handle a mixed sequence of async and sync tests, without being eaten by [monsters like Zalgo](http://blog.izs.me/post/59142742143/designing-apis-for-asynchrony). 
+
+That article is written for Node, which has some additional measures like `process.nextTick`, but for an "all targets" library in Haxe we don't have that luxury. So common sense has to be applied, and careful consideration of things. Ending with a quote by Trygve Reenskaug, the [MVC](https://heim.ifi.uio.no/~trygver/themes/mvc/mvc-index.html) and [DCI](http://fulloo.info) author:
+
+> Programming is hard.
