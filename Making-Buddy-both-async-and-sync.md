@@ -125,7 +125,7 @@ public function new() {
         });
 
         it("should not crash with stack overflow", { // Back to sync
-            haxe.CallStack.callStack().should.not.be(Math.INF);
+            haxe.CallStack.callStack().length.should.not.be(Math.INF);
         });
 
         describe("With multiple describe levels", {
