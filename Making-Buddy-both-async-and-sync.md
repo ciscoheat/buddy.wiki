@@ -184,7 +184,7 @@ Could this be made to work? It's up to the `runTests` implementation.
 ```haxe
 var results = [];
 
-function runTests(tests : Iterable<Test>, done : Error -> Void) : Null<{err: Error}> {
+function runTests(tests : Iterable<Test>, done : Error -> Void) : Null<{err: Null<Error>}> {
     var isAsync = tests.exists(function(t) return t.isAsync);
 
     return if(isAsync) {
@@ -198,6 +198,7 @@ function runTests(tests : Iterable<Test>, done : Error -> Void) : Null<{err: Err
     } else {
         var returnValue = {err: null};
 
+        // A synchronous loop, no problem with the stack.
         for(test in tests) {
             test.run(function(err, result) {
                 if(err != null) returnValue = {err: err};
@@ -213,8 +214,8 @@ function runTests(tests : Iterable<Test>, done : Error -> Void) : Null<{err: Err
 
 There is a code split, and differences in implementation, but there's not much to do about it. Async and sync simply don't mix! But it works!
 
-There can surely be optimizations, for example if the first N tests are synchronous, you can run them first. You could split the tests into two queues, run all the sync tests first, then asyncs (if they exist). But this shows it's at least possible to handle a mixed sequence of async and sync tests, without being eaten by [monsters like Zalgo](http://blog.izs.me/post/59142742143/designing-apis-for-asynchrony). 
+There can surely be optimizations, and some are made in Buddy, for example if the first N tests are synchronous, you can run them first. You could split the tests into two queues, run all the sync tests first, then asyncs (if they exist). But this shows it's at least possible to handle a mixed sequence of async and sync tests, without being eaten by [monsters like Zalgo](http://blog.izs.me/post/59142742143/designing-apis-for-asynchrony). 
 
-That article is written for Node, which has some additional measures like `process.nextTick`, but for an "all targets" library in Haxe we don't have that luxury. So common sense has to be applied, and careful consideration of things. Ending with a quote by Trygve Reenskaug, the [MVC](https://heim.ifi.uio.no/~trygver/themes/mvc/mvc-index.html) and [DCI](http://fulloo.info) author, and surely many others:
+The Zalgo article is written for Node, which has some additional measures like `process.nextTick`, but for an "all targets" library in Haxe we don't have that luxury. So common sense has to be applied, and careful consideration of things. Ending with a quote by Trygve Reenskaug, the [MVC](https://heim.ifi.uio.no/~trygver/themes/mvc/mvc-index.html) and [DCI](http://fulloo.info) author, and surely many others:
 
 > Programming is hard.
